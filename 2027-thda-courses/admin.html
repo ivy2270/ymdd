@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>課程報名後台</title>
+<script src="https://cdn.jsdelivr.net/npm/vue@3.4.38/dist/vue.global.prod.js"></script>
+<style>body{font:14px sans-serif;margin:16px;color:#17324d}input,select,button{padding:8px;margin:0 6px 8px 0}
+.w{overflow-x:auto}table{border-collapse:collapse;white-space:nowrap}td,th{border:1px solid #cfdbe8;padding:6px 8px;text-align:left}</style>
+</head><body><div id="app">
+<div v-if="!rows"><input type="password" v-model="pw" placeholder="後台密碼" @keyup.enter="load"><button @click="load">登入</button></div>
+<template v-else>
+  <input v-model="q" placeholder="搜尋姓名、手機、身份證">
+  <select v-model="st"><option value="paid">已付款</option><option value="pending">待付款</option><option value="">全部</option></select>
+  <button @click="load">重新整理</button><button @click="csv">匯出 CSV</button><button @click="resync">補送 Google Sheet</button>
+  <p>{{ list.length }} 筆，已付款合計 {{ total }} 元</p>
+  <div class="w"><table><tr><th v-for="c in cols">{{ c[1] }}</th><th>備註（點擊修改）</th></tr>
+    <tr v-for="o in list" :key="o.order_no"><td v-for="c in cols">{{ o[c[0]] }}</td>
+      <td @click="note(o)">{{ o.note || '＋' }}</td></tr></table></div>
+</template><p>{{ msg }}</p></div>
+<script>
+const API = 'https://thda-courses.rainchord.workers.dev';
+Vue.createApp({
+  data: () => ({ pw: '', rows: null, q: '', st: 'paid', msg: '', cols: [['created_at','建立時間'],['status','狀態'],['name','姓名'],['id_no','身份證字號'],['birth','出生日期'],['phone','手機'],['course_names','課程'],['amount','金額'],['order_no','訂單編號'],['synced','已同步']] }),
+  computed: {
+    list() { return this.rows.filter(o => (!this.st || o.status === this.st) && (o.name + o.phone + o.id_no).toUpperCase().includes(this.q.toUpperCase())); },
+    total() { return this.list.filter(o => o.status === 'paid').reduce((s, o) => s + o.amount, 0); },
+  },
+  methods: {
+    async api(path, body) {
+      const r = await fetch(API + '/admin/' + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + this.pw, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) { this.msg = j.error; throw new Error(j.error); }
+      this.msg = ''; return j;
+    },
+    async load() { this.rows = await this.api('orders'); },
+    async note(o) { const v = prompt('備註', o.note); if (v !== null) { await this.api('note', { order_no: o.order_no, note: v }); o.note = v; } },
+    async resync() { await this.api('resync', {}); await this.load(); },
+    csv() {
+      const all = [...this.cols, ['note','備註']];
+      const esc = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replaceAll('"', '""') + '"'; };
+      const text = [all.map(c => esc(c[1])), ...this.list.map(o => all.map(c => esc(o[c[0]])))].map(r => r.join(',')).join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' })); a.download = '課程報名.csv'; a.click();
+    },
+  },
+}).mount('#app');
+</script></body></html>
